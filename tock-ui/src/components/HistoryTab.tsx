@@ -151,11 +151,10 @@ export const HistoryTab: React.FC = () => {
     setLoading(true);
     const year = currentMonth.getFullYear();
     const month = currentMonth.getMonth() + 1; // JavaScript months are 0-indexed
-    const yearMonth = `${year}-${String(month).padStart(2, '0')}`;
 
     // Try to load from cache first if useCache is true
     if (useCache) {
-      const cacheResult = await tockCommands.getCalendarCache(yearMonth);
+      const cacheResult = await tockCommands.getCalendar(year, month);
       if (cacheResult.success) {
         try {
           const cachedData = JSON.parse(cacheResult.output);
@@ -194,9 +193,6 @@ export const HistoryTab: React.FC = () => {
           newActivitiesData[dateStr] = parseActivitiesOutput(output, dateStr);
         }
       }
-      
-      // Save to cache
-      await tockCommands.saveCalendarCache(yearMonth, JSON.stringify(newActivitiesData));
     }
 
     setActivitiesData(newActivitiesData);

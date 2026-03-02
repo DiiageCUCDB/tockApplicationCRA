@@ -38,14 +38,6 @@ pub struct CachedProject {
     pub last_synced: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct CalendarCache {
-    pub id: Option<i64>,
-    pub year_month: String, // Format: "YYYY-MM"
-    pub data: String, // JSON string of calendar data
-    pub cached_at: String,
-}
-
 pub struct Database {
     conn: Mutex<Connection>,
 }
@@ -140,17 +132,6 @@ impl Database {
                 last_synced TEXT NOT NULL,
                 UNIQUE(name, description, source_api_route_id),
                 FOREIGN KEY(source_api_route_id) REFERENCES api_routes(id) ON DELETE CASCADE
-            )",
-            [],
-        )?;
-        
-        // Create calendar cache table
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS calendar_cache (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                year_month TEXT NOT NULL UNIQUE,
-                data TEXT NOT NULL,
-                cached_at TEXT NOT NULL
             )",
             [],
         )?;
@@ -398,50 +379,6 @@ impl Database {
             params![last_sent_at, now],
         )?;
         
-        Ok(())
-    }
-    
-    // Calendar Cache methods
-    pub fn get_calendar_cache(&self, year_month: &str) -> SqlResult<Option<CalendarCache>> {
-        let conn = self.conn.lock().unwrap();
-        let result = conn.query_row(
-            "SELECT id, year_month, data, cached_at FROM calendar_cache WHERE year_month = ?1",
-            params![year_month],
-            |row| {
-                Ok(CalendarCache {
-                    id: Some(row.get(0)?),
-                    year_month: row.get(1)?,
-                    data: row.get(2)?,
-                    cached_at: row.get(3)?,
-                })
-            }
-        );
-        
-        match result {
-            Ok(cache) => Ok(Some(cache)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
-    
-    pub fn save_calendar_cache(&self, year_month: &str, data: &str) -> SqlResult<()> {
-        let conn = self.conn.lock().unwrap();
-        let now = chrono::Local::now().to_rfc3339();
-        
-        conn.execute(
-            "INSERT OR REPLACE INTO calendar_cache (year_month, data, cached_at) VALUES (?1, ?2, ?3)",
-            params![year_month, data, now],
-        )?;
-        
-        Ok(())
-    }
-    
-    pub fn clear_calendar_cache(&self, year_month: &str) -> SqlResult<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "DELETE FROM calendar_cache WHERE year_month = ?1",
-            params![year_month],
-        )?;
         Ok(())
     }
     

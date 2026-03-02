@@ -427,46 +427,6 @@ fn get_activities_for_month(year: u32, month: u32) -> CommandResult {
         };
     }
     
-    // Format year-month for database cache key
-    let year_month = format!("{:04}-{:02}", year, month);
-    
-    // Check database calendar cache first for persistent caching
-    if let Ok(Some(cache_entry)) = get_db().get_calendar_cache(&year_month) {
-        // Parse cached_at timestamp to check if cache is still valid
-        if let Ok(cached_at) = chrono::DateTime::parse_from_rfc3339(&cache_entry.cached_at) {
-            let now = chrono::Utc::now();
-            let cached_at_utc = cached_at.with_timezone(&chrono::Utc);
-            let cache_age = now.signed_duration_since(cached_at_utc);
-            
-            // Smart cache expiration based on month type
-            let now_local = chrono::Local::now();
-            let current_year = now_local.year();
-            let current_month_num = now_local.month();
-            
-            // Calculate month difference
-            let month_diff = (current_year - year as i32) * 12 + (current_month_num as i32 - month as i32);
-            
-            let cache_valid = if month_diff == 0 {
-                // Current month: cache for 1 month (30 days)
-                cache_age.num_days() < 30
-            } else if month_diff.abs() < 2 {
-                // Recent past/future months (gap < 2 months): cache for 7 days
-                cache_age.num_days() < 7
-            } else {
-                // Older months (gap >= 2 months): cache for 1 hour
-                cache_age.num_hours() < 1
-            };
-            
-            if cache_valid {
-                return CommandResult {
-                    success: true,
-                    output: cache_entry.data,
-                    error: None,
-                };
-            }
-        }
-    }
-    
     // Calculate the start and end dates of the month
     let first_day = match NaiveDate::from_ymd_opt(year as i32, month, 1) {
         Some(date) => date,
@@ -536,11 +496,6 @@ fn get_activities_for_month(year: u32, month: u32) -> CommandResult {
     } else {
         all_outputs.join("\n\n")
     };
-    
-    // Save to database calendar cache for persistent caching
-    if let Err(e) = get_db().save_calendar_cache(&year_month, &combined_output) {
-        eprintln!("Warning: Failed to save calendar cache to database: {}", e);
-    }
     
     CommandResult {
         success: true,
@@ -1156,60 +1111,6 @@ async fn check_and_send_auto_report() -> CommandResult {
     send_monthly_report_to_api(api_route_id).await
 }
 
-// Calendar Cache commands
-#[tauri::command]
-fn get_calendar_cache(year_month: String) -> CommandResult {
-    match get_db().get_calendar_cache(&year_month) {
-        Ok(Some(cache)) => CommandResult {
-            success: true,
-            output: cache.data,
-            error: None,
-        },
-        Ok(None) => CommandResult {
-            success: false,
-            output: String::new(),
-            error: Some("No cache found".to_string()),
-        },
-        Err(e) => CommandResult {
-            success: false,
-            output: String::new(),
-            error: Some(format!("Failed to get calendar cache: {}", e)),
-        },
-    }
-}
-
-#[tauri::command]
-fn save_calendar_cache(year_month: String, data: String) -> CommandResult {
-    match get_db().save_calendar_cache(&year_month, &data) {
-        Ok(_) => CommandResult {
-            success: true,
-            output: "Calendar cache saved".to_string(),
-            error: None,
-        },
-        Err(e) => CommandResult {
-            success: false,
-            output: String::new(),
-            error: Some(format!("Failed to save calendar cache: {}", e)),
-        },
-    }
-}
-
-#[tauri::command]
-fn clear_calendar_cache(year_month: String) -> CommandResult {
-    match get_db().clear_calendar_cache(&year_month) {
-        Ok(_) => CommandResult {
-            success: true,
-            output: "Calendar cache cleared".to_string(),
-            error: None,
-        },
-        Err(e) => CommandResult {
-            success: false,
-            output: String::new(),
-            error: Some(format!("Failed to clear calendar cache: {}", e)),
-        },
-    }
-}
-
 // Cached Projects commands
 #[tauri::command]
 fn get_cached_projects(api_route_id: Option<i64>) -> CommandResult {
@@ -1444,9 +1345,6 @@ pub fn run() {
             update_report_settings,
             send_monthly_report_to_api,
             check_and_send_auto_report,
-            get_calendar_cache,
-            save_calendar_cache,
-            clear_calendar_cache,
             get_cached_projects,
             sync_api_projects,
             sync_all_api_projects,

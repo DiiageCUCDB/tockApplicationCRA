@@ -362,7 +362,7 @@ export const ActivityTab: React.FC<ActivityTabProps> = ({ showMessage }) => {
   return (
     <div className="flex gap-6 h-full">
       {/* Left Column: Current Activities (66%) */}
-      <div className="flex-[2] bg-slate-50 rounded-lg p-6 border border-slate-200">
+      <div className="flex-2 bg-slate-50 rounded-lg p-6 border border-slate-200">
         <h2 className="text-xl font-semibold text-slate-800 mb-4">Current Activities</h2>
         
         {parsedActivities.length > 0 ? (
