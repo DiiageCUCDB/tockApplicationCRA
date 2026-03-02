@@ -4,9 +4,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
-use std::sync::Mutex;
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
 use chrono::{NaiveDate, Datelike};
 
 #[cfg(target_os = "windows")]
@@ -26,77 +23,6 @@ static DB: OnceLock<Database> = OnceLock::new();
 fn get_db() -> &'static Database {
     DB.get_or_init(|| {
         Database::new().expect("Failed to initialize database")
-    })
-}
-
-// Cache for command results
-struct CacheEntry {
-    result: CommandResult,
-    timestamp: Instant,
-}
-
-struct CommandCache {
-    entries: Mutex<HashMap<String, CacheEntry>>,
-    ttl: Duration,
-}
-
-impl CommandCache {
-    fn new(ttl_seconds: u64) -> Self {
-        Self {
-            entries: Mutex::new(HashMap::new()),
-            ttl: Duration::from_secs(ttl_seconds),
-        }
-    }
-
-    fn get(&self, key: &str) -> Option<CommandResult> {
-        let mut entries = match self.entries.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => {
-                // If the mutex is poisoned, recover the data and continue
-                // This is safe because we're just reading cached data
-                poisoned.into_inner()
-            }
-        };
-        if let Some(entry) = entries.get(key) {
-            if entry.timestamp.elapsed() < self.ttl {
-                return Some(CommandResult {
-                    success: entry.result.success,
-                    output: entry.result.output.clone(),
-                    error: entry.result.error.clone(),
-                });
-            } else {
-                entries.remove(key);
-            }
-        }
-        None
-    }
-
-    fn set(&self, key: String, result: CommandResult) {
-        let mut entries = match self.entries.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        entries.insert(key, CacheEntry {
-            result,
-            timestamp: Instant::now(),
-        });
-    }
-
-    fn invalidate(&self) {
-        let mut entries = match self.entries.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        entries.clear();
-    }
-}
-
-static CACHE: OnceLock<CommandCache> = OnceLock::new();
-
-fn get_cache() -> &'static CommandCache {
-    CACHE.get_or_init(|| {
-        // Cache for 60 seconds by default
-        CommandCache::new(60)
     })
 }
 
@@ -175,39 +101,6 @@ fn execute_tock_command(args: Vec<&str>) -> CommandResult {
     }
 }
 
-// Execute tock command with caching for read operations
-fn execute_tock_command_cached(args: Vec<&str>, use_cache: bool) -> CommandResult {
-    if use_cache {
-        let cache_key = args.join(" ");
-        if let Some(cached_result) = get_cache().get(&cache_key) {
-            return cached_result;
-        }
-        
-        let result = execute_tock_command(args.clone());
-        if result.success {
-            get_cache().set(cache_key, CommandResult {
-                success: result.success,
-                output: result.output.clone(),
-                error: result.error.clone(),
-            });
-        }
-        result
-    } else {
-        execute_tock_command(args)
-    }
-}
-
-// Helper function to invalidate both in-memory and database caches
-fn invalidate_all_caches() {
-    // Invalidate in-memory cache
-    get_cache().invalidate();
-    
-    // Invalidate database calendar cache
-    if let Err(e) = get_db().clear_all_calendar_cache() {
-        eprintln!("Warning: Failed to clear calendar cache from database: {}", e);
-    }
-}
-
 #[tauri::command]
 fn start_activity(project: String, description: String, time: Option<String>) -> CommandResult {
     let mut args = vec!["start", "-p", &project, "-d", &description];
@@ -218,11 +111,6 @@ fn start_activity(project: String, description: String, time: Option<String>) ->
     }
     
     let result = execute_tock_command(args);
-    
-    // Invalidate cache on successful write operation
-    if result.success {
-        invalidate_all_caches();
-    }
     
     result
 }
@@ -237,11 +125,6 @@ fn stop_activity(time: Option<String>) -> CommandResult {
     }
     
     let result = execute_tock_command(args);
-    
-    // Invalidate cache on successful write operation
-    if result.success {
-        invalidate_all_caches();
-    }
     
     result
 }
@@ -259,11 +142,6 @@ fn add_activity(project: String, description: String, start: String, end: Option
     }
     
     let result = execute_tock_command(args);
-    
-    // Invalidate cache on successful write operation
-    if result.success {
-        invalidate_all_caches();
-    }
     
     result
 }
@@ -295,17 +173,12 @@ fn continue_activity(index: Option<u32>, description: Option<String>, project: O
     
     let result = execute_tock_command(args);
     
-    // Invalidate cache on successful write operation
-    if result.success {
-        invalidate_all_caches();
-    }
-    
     result
 }
 
 #[tauri::command]
 fn get_current_activity() -> CommandResult {
-    execute_tock_command_cached(vec!["current"], true)
+    execute_tock_command(vec!["current"])
 }
 
 #[tauri::command]
@@ -319,7 +192,7 @@ fn get_recent_activities(number: Option<u32>) -> CommandResult {
         args.push(&n_str);
     }
     
-    execute_tock_command_cached(args, true)
+    execute_tock_command(args)
 }
 
 #[tauri::command]
@@ -338,7 +211,7 @@ fn get_report(date_type: String, date: Option<String>) -> CommandResult {
         _ => {}
     }
     
-    execute_tock_command_cached(args, true)
+    execute_tock_command(args)
 }
 
 #[tauri::command]
@@ -532,7 +405,7 @@ fn auto_install_tock() -> CommandResult {
 #[tauri::command]
 fn get_activities_for_date(date: String) -> CommandResult {
     // Get report for specific date with caching
-    execute_tock_command_cached(vec!["report", "--date", &date], true)
+    execute_tock_command(vec!["report", "--date", &date])
 }
 
 #[tauri::command]
@@ -639,7 +512,7 @@ fn get_activities_for_month(year: u32, month: u32) -> CommandResult {
     
     while current_date <= last_day {
         let date_str = current_date.format("%Y-%m-%d").to_string();
-        let result = execute_tock_command_cached(vec!["report", "--date", &date_str], true);
+        let result = execute_tock_command(vec!["report", "--date", &date_str]);
         
         if result.success && !result.output.trim().is_empty() {
             // Add date header and the output
