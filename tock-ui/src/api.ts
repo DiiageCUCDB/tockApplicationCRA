@@ -160,9 +160,17 @@ export const tockCommands = {
     return await invoke("check_and_send_auto_report");
   },
   
-  // Calendar
-  getCalendar: async (year : number, month: number): Promise<CommandResult> => {
-    return await invoke("get_activities_for_month", { year, month });
+  // Calendar Cache
+  getCalendarCache: async (yearMonth: string): Promise<CommandResult> => {
+    return await invoke("get_calendar_cache", { yearMonth });
+  },
+  
+  saveCalendarCache: async (yearMonth: string, data: string): Promise<CommandResult> => {
+    return await invoke("save_calendar_cache", { yearMonth, data });
+  },
+  
+  clearCalendarCache: async (yearMonth: string): Promise<CommandResult> => {
+    return await invoke("clear_calendar_cache", { yearMonth });
   },
   
   // Cached Projects
