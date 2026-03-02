@@ -204,9 +204,13 @@ export const HistoryTab: React.FC = () => {
   }, [parseActivitiesOutput, currentMonth]);
   
   const handleRefresh = useCallback(async () => {
-    await loadActivitiesForMonth(false); // Force refresh, bypass cache
-  }, [loadActivitiesForMonth]);
-
+    const year = currentMonth.getFullYear();
+    const month = currentMonth.getMonth() + 1;
+    const yearMonth = `${year}-${String(month).padStart(2, '0')}`;
+    await tockCommands.clearCalendarCache(yearMonth); // Hard reset: clear backend DB cache
+    await loadActivitiesForMonth(false); // Force refresh, bypass frontend cache
+  }, [loadActivitiesForMonth, currentMonth]);
+  
   const loadFavorites = useCallback(async () => {
     const result = await tockCommands.getAllFavorites();
     if (result.success) {
